@@ -130,6 +130,27 @@ _TCP_QUICKACK = 12
 _SO_BUSY_POLL = 46
 
 
+def _source_ip_bindable(ip: str | None) -> bool:
+    """Return True if ``ip`` can be used as a local bind address.
+
+    A source IP listed in SOURCE_IPS only helps if it is actually assigned
+    to a local interface. A floating IP from the wrong region (or one that
+    was never attached) is not bindable — binding raises EADDRNOTAVAIL.
+    Connections that try to bind to such an IP fail, silently wasting raw-SSL
+    pool slots, so we filter them out up front.
+    """
+    if not ip:
+        return False
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        sock.bind((ip, 0))
+        return True
+    except OSError:
+        return False
+    finally:
+        sock.close()
+
+
 def _apply_fast_sockopts(sock) -> None:
     if sock is None:
         return
@@ -247,11 +268,22 @@ class _TurboTaker:
 
     async def open(self):
         ips = _all_ips if _all_ips else [self._host]
-        local_addrs = getattr(config, "SOURCE_IPS", [])
-        if not local_addrs:
+        configured = [a.strip() for a in getattr(config, "SOURCE_IPS", []) if a.strip()]
+        # Proxy tunnels egress through the proxy, so local bind is irrelevant.
+        if self._proxy:
             local_addrs = [None]
         else:
-            local_addrs = [a.strip() for a in local_addrs if a.strip()] or [None]
+            local_addrs = [ip for ip in configured if _source_ip_bindable(ip)]
+            dropped = [ip for ip in configured if ip not in local_addrs]
+            if dropped:
+                logger.warning(
+                    f"TurboTaker: source IP(s) not bindable on this host, "
+                    f"skipping (check floating-IP assignment): {dropped}"
+                )
+            if not local_addrs:
+                # No usable source IPs — fall back to the default route so the
+                # pool still opens at full size instead of half-failing.
+                local_addrs = [None]
         for i in range(self._n):
             ip = ips[i % len(ips)]
             local = local_addrs[i % len(local_addrs)]
