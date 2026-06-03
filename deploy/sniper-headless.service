@@ -1,0 +1,16 @@
+[Unit]
+Description=P2C Sniper (headless, no Telegram)
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/root/p2c-sniper-bot
+ExecStart=/root/p2c-sniper-bot/venv/bin/python headless_runner.py
+Restart=always
+RestartSec=5
+
+# NOTE: do NOT `systemctl enable` this until you intend to go live.
+# Start explicitly with `systemctl start sniper-headless`.
+
+[Install]
+WantedBy=multi-user.target
