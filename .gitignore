@@ -1,0 +1,13 @@
+# Secrets / local config
+.env
+
+# Python
+venv/
+__pycache__/
+*.pyc
+
+# Runtime data
+logs/
+*.db
+*.db-wal
+*.db-shm
